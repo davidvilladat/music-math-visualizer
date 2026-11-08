@@ -54,6 +54,9 @@ const FORMULA_MODES = [
   { key: 'triad',     label: 'Triad',     accent: '#06b6d4', formulaVariant: 40 },
   { key: 'trefoil',   label: 'Trefoil',   accent: '#bef264', formulaVariant: 41 },
   { key: 'beacon',    label: 'Beacon',    accent: '#fda4af', formulaVariant: 42 },
+  { key: 'crescent',  label: 'Crescent',  accent: '#c7d2fe', formulaVariant: 43 },
+  { key: 'medusa',    label: 'Medusa',    accent: '#2dd4bf', formulaVariant: 44 },
+  { key: 'siren',     label: 'Siren',     accent: '#e11d48', formulaVariant: 45 },
 ] as const
 
 const EXTRA_MODES = [

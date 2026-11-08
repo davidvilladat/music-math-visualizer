@@ -1211,6 +1211,100 @@ vec2 beaconFormula(float raw, out float tip, out float core) {
   return p;
 }
 
+// The next three are the mag/cos sweep family on a 20k index (the sources run
+// i from 2e4 down with y = i/885) rather than Beacon's 10k. Two offset copies
+// fill the standard 40k draw, the offset half an index step so it thickens
+// each strand instead of drawing the figure twice.
+void sweep20k(float raw, out float i, out float y) {
+  float layer = floor(raw / 20000.0);
+  i = mod(raw, 20000.0) + layer * 0.5;
+  y = i / 885.0;
+}
+
+// Crescent: a sweep that wheels about the canvas centre, drawn out into a
+// moon-shaped arc whose dense spine catches the light as it turns. The source
+// steps t by PI/480, half this clock.
+vec2 crescentFormula(float raw, out float tip, out float core, out float sweep) {
+  float t = uTime * 0.5;
+  float i, y;
+  sweep20k(raw, i, y);
+  sweep = y / 22.6;
+
+  float k = (5.0 + 4.0 * sin(y + 4.0)) * cos(i / 7.0);
+  float e = y / 5.0 - 8.0;
+  float d = length(vec2(k, e)) - sin(t * 2.0 - k * k / 9.0);
+
+  // The 19*sin term is the arc's swell; the bass deepens it so the crescent
+  // fills out on heavy passages and thins back to a sliver in quiet ones.
+  float swell = 19.0 * (1.0 + uBass * 0.35 * uReactivity);
+  float q = 3.0 * sin(k * 2.0) + swell * sin(t * 3.0 - d)
+          + k * y / 12.0 * (5.0 + sin(e * 6.0 - d * 5.0)) + 90.0;
+  float c = d / 2.0 - t;
+
+  float px = q * sin(c) + 200.0;
+  float py = q * cos(c) + d * 9.0 + 150.0;
+
+  core = smoothstep(3.6, 5.4, d) * (1.0 - smoothstep(8.4, 10.6, d));
+  tip = clamp(smoothstep(135.0, 195.0, abs(q)) * 0.70
+            + smoothstep(0.62, 0.99, abs(sin(c))) * 0.22, 0.0, 1.0);
+  // Centred on the 0.5-99.5th percentile box of the figure over a full turn.
+  return vec2(px - 189.0, -(py - 217.0));
+}
+
+// Medusa: a bell trailing tendrils, rocking on a 30-pixel swing. The source
+// steps t by PI/120, twice this clock, and draws at alpha 96 -- the densest of
+// the three -- so its points are the thickest here too.
+vec2 medusaFormula(float raw, out float tip, out float core, out float sweep) {
+  float t = uTime * 2.0;
+  float i, y;
+  sweep20k(raw, i, y);
+  sweep = y / 22.6;
+
+  float k = (6.0 + 3.0 * sin(y + 4.0)) * cos(i / 7.0);
+  float e = y / 5.0 - 13.0;
+  float d = length(vec2(k, e)) - 6.6;
+
+  float q = 3.0 * sin(k * 2.0) + k * y / 25.0 * (9.0 + 2.0 * sin(e * 6.0 - d * 5.0 + t * 2.0));
+  // The tendrils are q: a kick pulses them outward the way a bell contracts.
+  q *= 1.0 + uKickPulse * 0.12 * uReactivity * uBeatGate;
+  float c = d - t;
+
+  float px = q + 30.0 * cos(c) + 200.0;
+  float py = q * sin(c) + d * 39.0;
+
+  core = smoothstep(1.8, 3.8, d) * (1.0 - smoothstep(6.4, 8.4, d));
+  tip = clamp(smoothstep(42.0, 86.0, abs(q)) * 0.78
+            + smoothstep(0.70, 0.99, abs(sin(c))) * 0.18, 0.0, 1.0);
+  return vec2(px - 200.0, -(py - 203.0));
+}
+
+// Siren: Medusa's frame with the swing tied to depth (6*d instead of a fixed
+// 30) and a breathing radius, so the strands fan out like a skirt mid-turn.
+// The source steps t by PI/240, this clock's own rate.
+vec2 sirenFormula(float raw, out float tip, out float core, out float sweep) {
+  float t = uTime;
+  float i, y;
+  sweep20k(raw, i, y);
+  sweep = y / 22.6;
+
+  float k = (5.0 + 3.0 * sin(y + 4.0)) * cos(i / 7.0);
+  float e = y / 5.0 - 9.0;
+  float d = length(vec2(k, e)) - 2.8 + sin(t - k * k / 9.0);
+
+  // The ripple through the fabric; a rising section lifts it.
+  float ripple = 2.0 + uSectionEnergy * 1.4 * uReactivity;
+  float q = 3.0 * sin(k * 2.0) + k * y / 25.0 * (d * 2.5 + ripple * sin(e * 6.0 - d * 5.0 + t * 3.0));
+  float c = d - t;
+
+  float px = q + 6.0 * d * cos(c) + 200.0;
+  float py = q * sin(c) + d * 39.0;
+
+  core = smoothstep(2.0, 4.2, d) * (1.0 - smoothstep(7.4, 9.6, d));
+  tip = clamp(smoothstep(85.0, 175.0, abs(q)) * 0.72
+            + smoothstep(0.66, 0.99, abs(sin(c))) * 0.20, 0.0, 1.0);
+  return vec2(px - 216.0, -(py - 211.0));
+}
+
 vec2 attractorFormula(float raw, out float tip, out float core) {
   float x = 1.0 + (hash(raw * 1.7) - 0.5) * 0.05;
   float y = 1.0 + (hash(raw * 2.3 + 11.0) - 0.5) * 0.05;
@@ -1753,8 +1847,14 @@ void main() {
     p = triadFormula(raw, tip, core);
   } else if (uVariant < 41.5) {
     p = trefoilFormula(raw, tip, core);
-  } else {
+  } else if (uVariant < 42.5) {
     p = beaconFormula(raw, tip, core);
+  } else if (uVariant < 43.5) {
+    p = crescentFormula(raw, tip, core, sweep);
+  } else if (uVariant < 44.5) {
+    p = medusaFormula(raw, tip, core, sweep);
+  } else {
+    p = sirenFormula(raw, tip, core, sweep);
   }
 
   float beatEnvelope = exp(-uBeatPhase * 6.5);
@@ -1846,14 +1946,21 @@ void main() {
   // Framed off the reach of the radius term rather than the singular streaks:
   // cos(y)/k throws a handful of samples well past the frame on every pass, and
   // scaling to hold those would leave the pair small for the whole cycle.
-  else baseScale = 182.0;
+  else if (uVariant < 42.5) baseScale = 182.0;
+  // The new three start from the 99.5th-percentile half-height of each figure
+  // over a full cycle, measured from the source formulas, plus headroom for the
+  // beat and section scaling applied above -- without it the tall two lost
+  // their tops at every pulse.
+  else if (uVariant < 43.5) baseScale = 162.0;
+  else if (uVariant < 44.5) baseScale = 158.0;
+  else baseScale = 196.0;
   float scale = baseScale / max(uZoom, 0.01);
   vec2 ndc = p / scale;
   if ((uVariant > 25.5 && uVariant < 27.5) || uVariant > 32.5) ndc.x /= max(uResolution.x, 1.0) / max(uResolution.y, 1.0);
   gl_Position = vec4(ndc, 0.0, 1.0);
 
   float grain = hash(scatterIndex * 3.17 + scatterLayer * 23.0);
-  float thickness = uVariant < 0.5 ? 2.24 : uVariant < 1.5 ? 2.36 : uVariant < 2.5 ? 1.58 : uVariant > 41.5 ? 1.46 : uVariant > 40.5 ? 1.44 : uVariant > 39.5 ? 1.50 : uVariant > 38.5 ? 1.52 : uVariant > 37.5 ? 1.74 : uVariant > 36.5 ? 1.34 : uVariant > 35.5 ? 1.50 : uVariant > 34.5 ? 1.38 : uVariant > 33.5 ? 1.66 : uVariant > 32.5 ? 1.62 : uVariant > 27.5 ? 1.44 : uVariant > 25.5 ? 1.92 : uVariant > 24.5 ? 1.70 : 1.44;
+  float thickness = uVariant < 0.5 ? 2.24 : uVariant < 1.5 ? 2.36 : uVariant < 2.5 ? 1.58 : uVariant > 44.5 ? 1.40 : uVariant > 43.5 ? 1.62 : uVariant > 42.5 ? 1.40 : uVariant > 41.5 ? 1.46 : uVariant > 40.5 ? 1.44 : uVariant > 39.5 ? 1.50 : uVariant > 38.5 ? 1.52 : uVariant > 37.5 ? 1.74 : uVariant > 36.5 ? 1.34 : uVariant > 35.5 ? 1.50 : uVariant > 34.5 ? 1.38 : uVariant > 33.5 ? 1.66 : uVariant > 32.5 ? 1.62 : uVariant > 27.5 ? 1.44 : uVariant > 25.5 ? 1.92 : uVariant > 24.5 ? 1.70 : 1.44;
   float baseSize = (mix(1.18, 2.05, tip) + uRms * 0.95 + bassDrive * 0.42 * uBandWarp
                   + beatDrive * 0.18 + uHatPulse * 0.42 * uBeatGate
                   + uOnsetDensity * uTrackDNA1.y * 0.16 + grain * 0.26) * thickness;
@@ -1912,7 +2019,7 @@ void main() {
     col = mix(col, petals, 0.66);
     col = mix(col, vec3(1.0, 0.88, 0.94), smoothstep(0.45, 0.96, tip) * 0.40);
   }
-  if (uVariant > 36.5) {
+  if (uVariant > 36.5 && uVariant < 42.5) {
     // Banded off the orbit's own radius rather than off screen position, so the
     // barbs keep their grading as the projection swings the whole plume about.
     vec3 plume = 0.55 + 0.45 * cos(vec3(0.4, 2.4, 4.6) + length(aMira) * 0.26 + uTime * 0.3);
@@ -1958,7 +2065,7 @@ void main() {
     col = mix(col, leaf, 0.70);
     col = mix(col, vec3(0.92, 1.0, 0.96), smoothstep(0.45, 0.95, tip) * 0.40);
   }
-  if (uVariant > 41.5) {
+  if (uVariant > 41.5 && uVariant < 42.5) {
     // Hue off which of the two a point belongs to rather than off where it
     // landed. They cross and overlap through most of the cycle, and a
     // positional hue would repaint whichever one happened to be in front
@@ -1970,6 +2077,30 @@ void main() {
     // rose exactly in the frames where they are nearest: they share a colour
     // only when they nearly meet, and separate back into their own as they part.
     col = mix(col, vec3(1.0, 0.84, 0.88), smoothstep(0.40, 0.95, tip) * 0.44);
+  }
+  if (uVariant > 42.5 && uVariant < 43.5) {
+    // Moonlight: cool silver along the outer sweep warming to pale gold in the
+    // dense spine, so the bright arc reads as the lit edge of the crescent.
+    vec3 moon = mix(vec3(0.42, 0.58, 1.0), vec3(1.0, 0.86, 0.56), core);
+    moon = mix(moon, vec3(0.70, 0.78, 1.0), smoothstep(0.6, 1.0, sweep) * 0.35);
+    col = mix(col, moon, 0.66);
+    col = mix(col, vec3(1.0, 0.97, 0.88), smoothstep(0.40, 0.95, tip) * 0.50);
+  }
+  if (uVariant > 43.5 && uVariant < 44.5) {
+    // Bioluminescence, graded along the body rather than by screen position so
+    // the bell keeps its colour as it rocks: teal bell, violet trail, and the
+    // tendril tips lit magenta.
+    vec3 glow = mix(vec3(0.10, 0.80, 0.86), vec3(0.52, 0.34, 1.0), smoothstep(0.15, 0.95, sweep));
+    col = mix(col, glow, 0.70);
+    col = mix(col, vec3(1.0, 0.42, 0.86), smoothstep(0.40, 0.95, tip) * 0.55);
+  }
+  if (uVariant > 44.5) {
+    // Crimson fabric warming to amber at the folds, the hem catching rose.
+    // Amber is kept to a share of the folds and the mix held high: the spine is
+    // dense enough that bloom drives anything near white to cream.
+    vec3 silk = mix(vec3(0.82, 0.06, 0.22), vec3(1.0, 0.50, 0.22), core * 0.55);
+    col = mix(col, silk, 0.82);
+    col = mix(col, vec3(1.0, 0.70, 0.76), smoothstep(0.45, 0.95, tip) * 0.35);
   }
   if (uVariant > 26.5 && uVariant < 27.5) {
     vec3 cream = vec3(1.02, 0.90, 0.72);

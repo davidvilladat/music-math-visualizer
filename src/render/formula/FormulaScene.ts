@@ -299,6 +299,12 @@ export class FormulaScene {
       { tempo: 1.0, energy: 1.1, bass: 1.2, mid: 1.1, high: 1.2, beat: 1.2 },
       { tempo: 0.95, energy: 1.1, bass: 1.3, mid: 1.0, high: 1.2, beat: 1.3 },
       { tempo: 0.8, energy: 1.0, bass: 1.1, mid: 1.1, high: 1.3, beat: 1.0 },
+      // Crescent: slow source clock, so tempo stays low; the bass drives its swell.
+      { tempo: 0.7, energy: 1.0, bass: 1.3, mid: 1.0, high: 1.1, beat: 0.9 },
+      // Medusa: its tendrils pulse on the kick, so the beat weight is high.
+      { tempo: 0.9, energy: 1.1, bass: 1.1, mid: 1.0, high: 1.2, beat: 1.4 },
+      // Siren: the ripple follows the section, the highs light the hem.
+      { tempo: 0.85, energy: 1.2, bass: 1.0, mid: 1.2, high: 1.4, beat: 1.0 },
     ]
     return profiles[Math.max(0, Math.min(profiles.length - 1, Math.round(variant)))]
   }
