@@ -53,6 +53,37 @@ test.describe('iPhone-like browser', () => {
     await expect(page.getByTestId('demo-mode-picker')).toContainText('Neon')
   })
 
+  test('changes the visual with a tap, back with a left-side tap, and leaves the top edge to the controls', async ({ page }) => {
+    const consoleErrors: string[] = []
+    page.on('console', (message) => {
+      if (message.type() === 'error') consoleErrors.push(message.text())
+    })
+
+    await page.goto('/?mode=siren')
+    await page.getByRole('button', { name: 'Demo', exact: true }).click()
+    await page.getByTestId('launch-demo-selected').click()
+    const bar = page.getByTestId('top-bar')
+    await expect(bar).toContainText('Siren')
+    await expect(page.getByTestId('tap-hint')).toBeVisible()
+
+    await page.touchscreen.tap(290, 500)
+    await expect(bar).toContainText('Chen')
+    await expect(page.getByTestId('mode-toast')).toContainText('CHEN')
+
+    await page.touchscreen.tap(290, 500)
+    await expect(bar).toContainText('Lü')
+
+    await page.touchscreen.tap(60, 500)
+    await expect(bar).toContainText('Chen')
+
+    // The top band wakes the bar rather than changing the visual.
+    await page.touchscreen.tap(290, 60)
+    await page.waitForTimeout(300)
+    await expect(bar).toContainText('Chen')
+
+    expect(consoleErrors).toEqual([])
+  })
+
   test('drives every selector and action from the settings sheet', async ({ page }) => {
     const consoleErrors: string[] = []
     page.on('console', (message) => {

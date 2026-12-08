@@ -3,7 +3,7 @@ import { AIRCRAFT_VARIANTS, useStore, VISUAL_MODE_META } from '../state/store'
 import { getScPlayer } from '../soundcloud/SoundCloudPlayer'
 import { getPlayer } from '../spotify/player'
 import type { DevParams } from '../state/store'
-import { useCompact } from './useCompact'
+import { TAP_CONTROLS_BAND_PX, useCompact } from './useCompact'
 import { CompactBar } from './CompactBar'
 
 type VisualMode = DevParams['visualMode']
@@ -94,14 +94,24 @@ export function TopBar({
 
   useEffect(() => {
     resetTimer()
+    // On a phone a tap on the visual changes it (Renderer.onTouchEnd), so it
+    // must not also pop the bar every time. The bar wakes for touches near the
+    // top edge, where it lives, and for touches on anything that is not the
+    // visual itself (the bar, the sheet).
+    const onTouch = (e: TouchEvent) => {
+      const t = e.touches[0]
+      const onCanvas = (e.target as HTMLElement | null)?.tagName === 'CANVAS'
+      if (compact && onCanvas && t && t.clientY >= TAP_CONTROLS_BAND_PX) return
+      resetTimer()
+    }
     window.addEventListener('mousemove', resetTimer)
-    window.addEventListener('touchstart', resetTimer)
+    window.addEventListener('touchstart', onTouch)
     return () => {
       window.removeEventListener('mousemove', resetTimer)
-      window.removeEventListener('touchstart', resetTimer)
+      window.removeEventListener('touchstart', onTouch)
       clearTimeout(timerRef.current)
     }
-  }, [resetTimer])
+  }, [resetTimer, compact])
 
   const scPlayer = getScPlayer()
   const spotifyPlayer = getPlayer()

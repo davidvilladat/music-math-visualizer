@@ -130,6 +130,14 @@ export function nextFormulaMode(mode: FormulaMode): FormulaMode {
   return FORMULA_MODE_KEYS[(index + 1) % FORMULA_MODE_KEYS.length]
 }
 
+/** Steps through every visual, scenes included, wrapping at both ends. Used by
+ *  tap-to-change on phones, where there is no keyboard to reach V or A. */
+export function stepVisualMode(mode: VisualMode, step: 1 | -1): VisualMode {
+  const keys = VISUAL_MODE_META.map((meta) => meta.key)
+  const index = Math.max(0, keys.indexOf(mode))
+  return keys[(index + step + keys.length) % keys.length]
+}
+
 export function visualModeLabel(mode: VisualMode): string {
   return VISUAL_MODE_REGISTRY[mode].label
 }

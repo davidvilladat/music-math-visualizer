@@ -14,12 +14,19 @@ import { DemoEngine } from '../audio/DemoEngine'
 import { makeAudioFeatures, type AudioFeatures } from '../audio/audioFeatures'
 import { useStore, AIRCRAFT_VARIANTS, type DevParams } from '../state/store'
 import {
+  stepVisualMode,
   formulaVariantFor,
   isFormulaMode,
   nextFormulaMode,
   type FormulaMode,
 } from '../visualModes'
 import { TrackDNAController } from './trackDNA'
+import { COMPACT_QUERY, TAP_CONTROLS_BAND_PX } from '../ui/useCompact'
+
+// A tap is a short touch that barely moves; anything longer or further is a
+// drag, which the fluid modes use to stir.
+const TAP_MAX_MS = 280
+const TAP_MAX_PX = 12
 
 function hueToRgb(h: number): [number, number, number] {
   const h6 = (h % 1) * 6
@@ -499,10 +506,13 @@ export class Renderer {
     this.mouse.down = false
   }
 
+  private tapStart: { x: number; y: number; at: number } | null = null
+
   private onTouchStart = (e: TouchEvent): void => {
     e.preventDefault()
     const t = e.touches[0]
     if (!t) return
+    this.tapStart = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, at: performance.now() } : null
     const uv = this.toUV(t.clientX, t.clientY)
     this.mouse = { ...uv, dx: 0, dy: 0, down: true }
   }
@@ -518,8 +528,26 @@ export class Renderer {
     this.mouse.y = uv.y
   }
 
-  private onTouchEnd = (): void => {
+  private onTouchEnd = (e: TouchEvent): void => {
     this.mouse.down = false
+    const start = this.tapStart
+    this.tapStart = null
+    const t = e.changedTouches[0]
+    if (!start || !t || e.touches.length > 0) return
+    if (performance.now() - start.at > TAP_MAX_MS) return
+    if (Math.hypot(t.clientX - start.x, t.clientY - start.y) > TAP_MAX_PX) return
+    // Phones only: on a desktop the canvas is clicked by accident far more often
+    // than on purpose, and the keyboard already has V.
+    if (!window.matchMedia?.(COMPACT_QUERY).matches) return
+    if (start.y < TAP_CONTROLS_BAND_PX) return
+
+    // Left third steps back, the rest forward, the way story viewers do it.
+    const width = this.renderer.domElement.getBoundingClientRect().width || window.innerWidth
+    const step = start.x < width / 3 ? -1 : 1
+    const { devParams, setDevParams } = useStore.getState()
+    const next = stepVisualMode(devParams.visualMode, step)
+    if (isFormulaMode(next)) this.lastMathMode = next
+    setDevParams({ visualMode: next })
   }
 
   get audioRunning(): boolean { return this.engine.isRunning }
