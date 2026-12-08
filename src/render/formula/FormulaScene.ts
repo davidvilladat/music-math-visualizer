@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import type { AudioFeatures } from '../../audio/audioFeatures'
 import type { TrackDNA } from '../trackDNA'
 
+import { CHAOS_VARIANTS, attractorOrbit } from './attractors'
 import formulaVert from './shaders/formula.vert?raw'
 import formulaFrag from './shaders/formula.frag?raw'
 
@@ -30,6 +31,9 @@ const LORENZ_VARIANT = 36
 const LORENZ_POINT_COUNT = 30_000
 const MIRA_POINT_COUNT = 40_000
 const POINT_COUNT = MANDELBROT_POINT_COUNT
+// Chen ... Aizawa: one integrated orbit each, the standard 40k draw.
+const CHAOS_FIRST_VARIANT = 46
+const CHAOS_POINT_COUNT = STANDARD_POINT_COUNT
 
 // t increment per second matching the original PI/240 per frame at 60 fps
 const T_RATE = Math.PI / 4   // PI/240 * 60
@@ -104,6 +108,13 @@ export class FormulaScene {
   private time = 0
   private motionRate = 1
 
+  // The eight strange attractors share one attribute: only one shows at a time,
+  // so the active orbit is copied in on a switch rather than eight buffers
+  // sitting on the GPU. Each orbit is integrated the first time it is shown
+  // (a few ms) and kept, so switching back is just the copy.
+  private chaosOrbits = new Map<number, Float32Array>()
+  private chaosLoaded = -1
+
   constructor(gl: THREE.WebGLRenderer, w: number, h: number) {
     this.gl = gl
 
@@ -119,6 +130,7 @@ export class FormulaScene {
     this.geo.setAttribute('aIndex', new THREE.BufferAttribute(indices, 1))
     this.geo.setAttribute('aLorenz', new THREE.BufferAttribute(lorenzOrbit(), 3))
     this.geo.setAttribute('aMira', new THREE.BufferAttribute(miraOrbit(), 2))
+    this.geo.setAttribute('aChaos', new THREE.BufferAttribute(new Float32Array(POINT_COUNT * 3), 3))
     this.geo.setDrawRange(0, STANDARD_POINT_COUNT)
 
     this.mat = new THREE.RawShaderMaterial({
@@ -175,6 +187,7 @@ export class FormulaScene {
 
   update(dt: number, features: AudioFeatures, cfg: FormulaDevParams): void {
     this.geo.setDrawRange(0, drawCountFor(cfg.variant))
+    this.loadChaosOrbit(Math.round(cfg.variant))
 
     const profile = this.profileFor(cfg.variant)
     const bpmRate = features.bpm && features.bpmConfidence > 0.25
@@ -252,6 +265,20 @@ export class FormulaScene {
     this.mat.uniforms.uTrackDNA1.value.set(dna.phase, dna.texture, dna.paletteSpread, dna.seed)
   }
 
+  private loadChaosOrbit(variant: number): void {
+    const key = CHAOS_VARIANTS[variant - CHAOS_FIRST_VARIANT]
+    if (!key || variant === this.chaosLoaded) return
+    let orbit = this.chaosOrbits.get(variant)
+    if (!orbit) {
+      orbit = attractorOrbit(key, { count: CHAOS_POINT_COUNT, orient: true, normalize: true })
+      this.chaosOrbits.set(variant, orbit)
+    }
+    const attr = this.geo.getAttribute('aChaos') as THREE.BufferAttribute
+    ;(attr.array as Float32Array).set(orbit)
+    attr.needsUpdate = true
+    this.chaosLoaded = variant
+  }
+
   private profileFor(variant: number): { tempo: number; energy: number; bass: number; mid: number; high: number; beat: number } {
     const profiles = [
       { tempo: 0.9, energy: 0.8, bass: 1.2, mid: 0.8, high: 1.1, beat: 1.0 },
@@ -305,6 +332,19 @@ export class FormulaScene {
       { tempo: 0.9, energy: 1.1, bass: 1.1, mid: 1.0, high: 1.2, beat: 1.4 },
       // Siren: the ripple follows the section, the highs light the hem.
       { tempo: 0.85, energy: 1.2, bass: 1.0, mid: 1.2, high: 1.4, beat: 1.0 },
+      // The strange attractors (46-53). Their orbit never reads the clock, only
+      // the rotation and the travelling bead do, so tempo sets how fast the
+      // figure turns and the bead runs; bass breathes the body, the beat lights
+      // the bead. Butterflies lean on the beat, scrolls on the bass, sculptures
+      // on the highs that sparkle along their thin strands.
+      { tempo: 0.9, energy: 1.0, bass: 1.2, mid: 1.0, high: 1.2, beat: 1.3 },  // Chen
+      { tempo: 0.9, energy: 1.0, bass: 1.2, mid: 1.1, high: 1.1, beat: 1.3 },  // Lü
+      { tempo: 0.8, energy: 1.1, bass: 1.4, mid: 1.0, high: 1.0, beat: 1.0 },  // Rössler
+      { tempo: 0.9, energy: 1.1, bass: 1.3, mid: 1.1, high: 1.1, beat: 1.1 },  // Chua
+      { tempo: 0.9, energy: 1.0, bass: 1.2, mid: 1.2, high: 1.2, beat: 1.1 },  // Dadras
+      { tempo: 0.8, energy: 1.0, bass: 1.0, mid: 1.1, high: 1.5, beat: 0.9 },  // Thomas
+      { tempo: 0.8, energy: 1.1, bass: 1.1, mid: 1.0, high: 1.4, beat: 1.0 },  // Halvorsen
+      { tempo: 0.7, energy: 1.0, bass: 1.2, mid: 1.1, high: 1.4, beat: 0.9 },  // Aizawa
     ]
     return profiles[Math.max(0, Math.min(profiles.length - 1, Math.round(variant)))]
   }

@@ -57,6 +57,15 @@ const FORMULA_MODES = [
   { key: 'crescent',  label: 'Crescent',  accent: '#c7d2fe', formulaVariant: 43 },
   { key: 'medusa',    label: 'Medusa',    accent: '#2dd4bf', formulaVariant: 44 },
   { key: 'siren',     label: 'Siren',     accent: '#e11d48', formulaVariant: 45 },
+  // Strange attractors: orbits integrated in render/formula/attractors.ts.
+  { key: 'chen',      label: 'Chen',      accent: '#f472b6', formulaVariant: 46 },
+  { key: 'lu',        label: 'Lü',        accent: '#eab308', formulaVariant: 47 },
+  { key: 'rossler',   label: 'Rössler',   accent: '#f97316', formulaVariant: 48 },
+  { key: 'chua',      label: 'Chua',      accent: '#60a5fa', formulaVariant: 49 },
+  { key: 'dadras',    label: 'Dadras',    accent: '#fb7185', formulaVariant: 50 },
+  { key: 'thomas',    label: 'Thomas',    accent: '#86efac', formulaVariant: 51 },
+  { key: 'halvorsen', label: 'Halvorsen', accent: '#fbbf24', formulaVariant: 52 },
+  { key: 'aizawa',    label: 'Aizawa',    accent: '#a78bfa', formulaVariant: 53 },
 ] as const
 
 const EXTRA_MODES = [

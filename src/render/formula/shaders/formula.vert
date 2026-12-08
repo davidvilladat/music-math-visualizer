@@ -7,6 +7,10 @@ attribute vec3  aLorenz;
 // Mira Plume only: one step of the CPU-walked Gumowski-Mira orbit, for the same
 // reason aLorenz exists.
 attribute vec2  aMira;
+// Strange attractors (46-53) only: the active system's orbit, integrated on the
+// CPU (attractors.ts), turned so its natural vertical is +z and normalised to
+// the unit cube. FormulaScene swaps the contents when the variant changes.
+attribute vec3  aChaos;
 
 uniform float uTime;
 uniform float uVariant;
@@ -1305,6 +1309,84 @@ vec2 sirenFormula(float raw, out float tip, out float core, out float sweep) {
   return vec2(px - 216.0, -(py - 211.0));
 }
 
+// --- Strange attractors: Chen, Lü, Rössler, Chua, Dadras, Thomas, Halvorsen,
+// Aizawa (variants 46-53) ------------------------------------------------------
+//
+// The orbit itself is fixed (see aChaos), so everything that moves happens here:
+// the figure turns in 3D, a bead runs along the path the way the trajectory was
+// traced, and the music breathes and twists the body. Every audio term is a
+// transient that returns to rest -- none of them touches the clock.
+
+// How each system is shown. yaw0 is the front the figure swings about, swing
+// the half-width of that sway, spin a steady turn on top (the sculptures have
+// no single front, so they revolve instead), tilt how far the camera looks down.
+void chaosView(float c, out float yaw0, out float swing, out float spin, out float tilt) {
+  yaw0 = 0.0; swing = 0.50; spin = 0.0; tilt = 0.18;
+  if (c < 0.5)      { yaw0 = 0.0;  swing = 0.55; tilt = 0.16; }           // Chen
+  else if (c < 1.5) { yaw0 = 0.0;  swing = 0.55; tilt = 0.16; }           // Lü
+  else if (c < 2.5) { swing = 0.0; spin = 0.07; tilt = 0.62; }            // Rössler
+  else if (c < 3.5) { yaw0 = 0.0;  swing = 0.45; tilt = 0.10; }           // Chua
+  else if (c < 4.5) { yaw0 = 0.0;  swing = 0.55; tilt = 0.22; }           // Dadras
+  else if (c < 5.5) { swing = 0.0; spin = 0.06; tilt = 0.38; }            // Thomas
+  else if (c < 6.5) { swing = 0.0; spin = 0.06; tilt = 0.55; }            // Halvorsen
+  else              { swing = 0.0; spin = 0.07; tilt = 0.30; }            // Aizawa
+}
+
+// The two-tone body (low to high on the figure) and the bead, after the
+// infographic's palettes.
+void chaosPalette(float c, out vec3 lo, out vec3 hi) {
+  if (c < 0.5)      { lo = vec3(0.56, 0.30, 0.72); hi = vec3(1.00, 0.50, 0.66); } // Chen: plum to rose
+  else if (c < 1.5) { lo = vec3(0.20, 0.66, 0.58); hi = vec3(0.98, 0.80, 0.30); } // Lü: sea green to gold
+  else if (c < 2.5) { lo = vec3(1.00, 0.82, 0.26); hi = vec3(0.90, 0.36, 0.16); } // Rössler: amber to burnt orange
+  else if (c < 3.5) { lo = vec3(0.22, 0.46, 0.70); hi = vec3(0.56, 0.78, 0.92); } // Chua: steel to ice
+  else if (c < 4.5) { lo = vec3(0.92, 0.32, 0.46); hi = vec3(0.62, 0.44, 0.86); } // Dadras: rose to mauve
+  else if (c < 5.5) { lo = vec3(0.50, 0.82, 0.60); hi = vec3(0.40, 0.60, 1.00); } // Thomas: sage to blue
+  else if (c < 6.5) { lo = vec3(0.92, 0.52, 0.16); hi = vec3(1.00, 0.84, 0.36); } // Halvorsen: honey to gold
+  else              { lo = vec3(0.36, 0.52, 1.00); hi = vec3(0.74, 0.46, 0.98); } // Aizawa: blue to violet
+}
+
+vec2 chaosFormula(float raw, out float tip, out float core, out float sweep, out float depth) {
+  float c = floor(uVariant - 45.5);
+  float yaw0, swing, spin, tilt;
+  chaosView(c, yaw0, swing, spin, tilt);
+
+  vec3 v = aChaos;
+  // The bass breathes the whole body; a snare twists it about its own axis in
+  // proportion to height, so the top and bottom wring against each other and
+  // unwind as the hit decays.
+  float breath = 1.0 + (uSubBass * 0.05 + uBass * 0.04 + uKickPulse * 0.05 * uBeatGate)
+               * uBandWarp * uReactivity;
+  v.xy = rotate2(v.xy, uSnarePulse * 0.22 * v.z * uBeatGate * uReactivity);
+  v *= breath;
+
+  float yaw = yaw0 + swing * sin(uTime * 0.11 + uTrackDNA1.x * 6.2831853)
+            + spin * uTime * sign(uTrackDNA0.w + 0.001);
+  float tlt = tilt + uMid * 0.06 * uBandWarp * uReactivity;
+  vec2 ground = rotate2(v.xy, yaw);
+  float sx = ground.x;
+  float sy = v.z * cos(tlt) + ground.y * sin(tlt);
+  float dep = ground.y * cos(tlt) - v.z * sin(tlt);
+  // Mild perspective: the far side shrinks and dims a little, which is what
+  // lets the overlapping wings read as in front of and behind each other.
+  depth = 1.0 / (1.0 + dep * 0.15);
+
+  // The bead: a bright head running along the orbit in the order it was
+  // integrated, with a short tail -- the path being traced, live.
+  float head = fract(uTime * 0.0475) * 40000.0;
+  float behind = mod(head - raw, 40000.0);
+  float bead = exp(-behind / 480.0);
+
+  sweep = clamp(aChaos.z * 0.5 + 0.5, 0.0, 1.0);
+  core = smoothstep(0.9, -0.9, dep);
+  tip = clamp(bead * (0.85 + uHatPulse * 0.15 * uBeatGate)
+            + smoothstep(0.80, 1.05, length(vec2(sx, sy))) * 0.20, 0.0, 1.0);
+  // Tilting mixes depth into height, so a unit cube can reach cos + sin of its
+  // size on screen; scaling by the base tilt keeps the steep views (Rössler,
+  // Halvorsen) in frame without shrinking the near-frontal butterflies.
+  float fit = 1.0 / (cos(tilt) + sin(tilt) * 0.8);
+  return vec2(sx, sy) * depth * fit * 140.0;
+}
+
 vec2 attractorFormula(float raw, out float tip, out float core) {
   float x = 1.0 + (hash(raw * 1.7) - 0.5) * 0.05;
   float y = 1.0 + (hash(raw * 2.3 + 11.0) - 0.5) * 0.05;
@@ -1759,6 +1841,7 @@ void main() {
   float core = 0.0;
   float visibility = 1.0;
   float sweep = 0.0;
+  float depthCue = 1.0;
   vec2 p;
   if (uVariant < 0.5) {
     p = originalFormula(i, layer, tip, core);
@@ -1853,8 +1936,10 @@ void main() {
     p = crescentFormula(raw, tip, core, sweep);
   } else if (uVariant < 44.5) {
     p = medusaFormula(raw, tip, core, sweep);
-  } else {
+  } else if (uVariant < 45.5) {
     p = sirenFormula(raw, tip, core, sweep);
+  } else {
+    p = chaosFormula(raw, tip, core, sweep, depthCue);
   }
 
   float beatEnvelope = exp(-uBeatPhase * 6.5);
@@ -1953,18 +2038,21 @@ void main() {
   // their tops at every pulse.
   else if (uVariant < 43.5) baseScale = 162.0;
   else if (uVariant < 44.5) baseScale = 158.0;
-  else baseScale = 196.0;
+  else if (uVariant < 45.5) baseScale = 196.0;
+  // The attractors arrive in the unit cube and are projected at 140, so 200
+  // leaves room for perspective, the bass breath and the shared beat scaling.
+  else baseScale = 200.0;
   float scale = baseScale / max(uZoom, 0.01);
   vec2 ndc = p / scale;
   if ((uVariant > 25.5 && uVariant < 27.5) || uVariant > 32.5) ndc.x /= max(uResolution.x, 1.0) / max(uResolution.y, 1.0);
   gl_Position = vec4(ndc, 0.0, 1.0);
 
   float grain = hash(scatterIndex * 3.17 + scatterLayer * 23.0);
-  float thickness = uVariant < 0.5 ? 2.24 : uVariant < 1.5 ? 2.36 : uVariant < 2.5 ? 1.58 : uVariant > 44.5 ? 1.40 : uVariant > 43.5 ? 1.62 : uVariant > 42.5 ? 1.40 : uVariant > 41.5 ? 1.46 : uVariant > 40.5 ? 1.44 : uVariant > 39.5 ? 1.50 : uVariant > 38.5 ? 1.52 : uVariant > 37.5 ? 1.74 : uVariant > 36.5 ? 1.34 : uVariant > 35.5 ? 1.50 : uVariant > 34.5 ? 1.38 : uVariant > 33.5 ? 1.66 : uVariant > 32.5 ? 1.62 : uVariant > 27.5 ? 1.44 : uVariant > 25.5 ? 1.92 : uVariant > 24.5 ? 1.70 : 1.44;
+  float thickness = uVariant < 0.5 ? 2.24 : uVariant < 1.5 ? 2.36 : uVariant < 2.5 ? 1.58 : uVariant > 45.5 ? 1.04 : uVariant > 44.5 ? 1.40 : uVariant > 43.5 ? 1.62 : uVariant > 42.5 ? 1.40 : uVariant > 41.5 ? 1.46 : uVariant > 40.5 ? 1.44 : uVariant > 39.5 ? 1.50 : uVariant > 38.5 ? 1.52 : uVariant > 37.5 ? 1.74 : uVariant > 36.5 ? 1.34 : uVariant > 35.5 ? 1.50 : uVariant > 34.5 ? 1.38 : uVariant > 33.5 ? 1.66 : uVariant > 32.5 ? 1.62 : uVariant > 27.5 ? 1.44 : uVariant > 25.5 ? 1.92 : uVariant > 24.5 ? 1.70 : 1.44;
   float baseSize = (mix(1.18, 2.05, tip) + uRms * 0.95 + bassDrive * 0.42 * uBandWarp
                   + beatDrive * 0.18 + uHatPulse * 0.42 * uBeatGate
                   + uOnsetDensity * uTrackDNA1.y * 0.16 + grain * 0.26) * thickness;
-  gl_PointSize = baseSize * max(uZoom, 0.55);
+  gl_PointSize = baseSize * max(uZoom, 0.55) * depthCue;
 
   vec3 white = vec3(1.18, 1.18, 1.12);
   vec3 red = vec3(1.0, 0.02, 0.0);
@@ -2094,13 +2182,25 @@ void main() {
     col = mix(col, glow, 0.70);
     col = mix(col, vec3(1.0, 0.42, 0.86), smoothstep(0.40, 0.95, tip) * 0.55);
   }
-  if (uVariant > 44.5) {
+  if (uVariant > 44.5 && uVariant < 45.5) {
     // Crimson fabric warming to amber at the folds, the hem catching rose.
     // Amber is kept to a share of the folds and the mix held high: the spine is
     // dense enough that bloom drives anything near white to cream.
     vec3 silk = mix(vec3(0.82, 0.06, 0.22), vec3(1.0, 0.50, 0.22), core * 0.55);
     col = mix(col, silk, 0.82);
     col = mix(col, vec3(1.0, 0.70, 0.76), smoothstep(0.45, 0.95, tip) * 0.35);
+  }
+  if (uVariant > 45.5) {
+    // Graded by height on the figure, so a wing or scroll keeps its colour as
+    // it turns; the bead lands coral on top, the infographic's marker.
+    vec3 lo, hi;
+    chaosPalette(floor(uVariant - 45.5), lo, hi);
+    vec3 body = mix(lo, hi, smoothstep(0.1, 0.9, sweep));
+    // Held high and scaled under 1: the strands overlap densely enough that
+    // bloom drives anything near white to a flat glow and the palette is lost.
+    col = mix(col, body, 0.90) * 0.88;
+    col *= mix(0.58, 1.0, core);
+    col = mix(col, vec3(1.0, 0.46, 0.30), smoothstep(0.30, 0.90, tip) * 0.85);
   }
   if (uVariant > 26.5 && uVariant < 27.5) {
     vec3 cream = vec3(1.02, 0.90, 0.72);
